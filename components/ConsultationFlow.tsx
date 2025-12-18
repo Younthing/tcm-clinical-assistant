@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ConsultationRecord, Patient, StructuredRecord, SyndromeCandidate, Prescription, Herb } from '../types';
-import { structureMedicalRecord, suggestSyndromes, generatePrescription } from '../services/geminiService';
+import { structureMedicalRecord, suggestSyndromes, generatePrescription } from '../services/aiService';
 import { saveRecord, savePatient, getRecordsByPatientId, getRecordById, generateId } from '../services/db';
 
 interface Props {

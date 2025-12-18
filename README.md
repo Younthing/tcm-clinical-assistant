@@ -14,7 +14,13 @@ View your app in AI Studio: https://ai.studio/apps/drive/1jDOyww6dWOuhs95wG3RYEg
 
 
 1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
+   `pnpm install` (or `npm install`)
+2. Configure the model in `.env.local`:
+   - Gemini: `AI_MODEL=google-genai:gemini-2.5-flash-lite` + `GOOGLE_API_KEY`
+   - OpenAI/DeepSeek proxy: `AI_MODEL=openai:...` + `OPENAI_API_KEY` + `OPENAI_BASE_URL`
+   - Anthropic: `AI_MODEL=anthropic:...` + `ANTHROPIC_API_KEY` (optional `ANTHROPIC_BASE_URL`)
+
+   Notes:
+   - API keys will be bundled into the browser app; use a backend/proxy for production.
 3. Run the app:
-   `npm run dev`
+   `pnpm dev`
