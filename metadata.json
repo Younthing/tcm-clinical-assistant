@@ -1,0 +1,7 @@
+{
+  "name": "TCM Clinical Assistant",
+  "description": "An AI-powered assistant for TCM practitioners to streamline medical record creation, syndrome differentiation, and prescription management.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
