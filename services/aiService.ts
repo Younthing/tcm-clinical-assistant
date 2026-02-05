@@ -3,6 +3,13 @@ import type { ConsultationRecord, Prescription, StructuredRecord, SyndromeCandid
 import { ChatOpenAI } from '@langchain/openai';
 import { ChatAnthropic } from '@langchain/anthropic';
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
+import {
+  resolveAiApiKey,
+  resolveAiModelInfo,
+  resolveAiTemperature,
+  resolveAnthropicBaseUrl,
+  resolveOpenAiBaseUrl,
+} from './aiSettings';
 
 const SYSTEM_INSTRUCTION = `
 You are a highly experienced Traditional Chinese Medicine (TCM) assistant designed to help licensed practitioners. 
@@ -85,83 +92,72 @@ const isStructuredOutputUnsupportedError = (err: unknown): boolean => {
   return /response_format|json_schema|tools|tool_choice|tool_call|function_call|functions|This response_format type is unavailable now/i.test(message);
 };
 
-const getModelInfo = (): ModelInfo => {
-  const value = (process.env.AI_MODEL || '').trim();
-  if (!value) {
-    throw new Error('Missing AI_MODEL. Set AI_MODEL to "{provider}:{model}", e.g. "openai:gpt-4o-mini".');
-  }
-
-  const idx = value.indexOf(':');
-  if (idx <= 0 || idx === value.length - 1) {
-    throw new Error('Invalid AI_MODEL. Expected "{provider}:{model}", e.g. "google-genai:gemini-2.5-flash-lite".');
-  }
-
-  const provider = value.slice(0, idx).trim();
-  const model = value.slice(idx + 1).trim();
-
-  if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'google-genai') {
-    throw new Error(`Unsupported AI provider "${provider}". Use one of: openai | anthropic | google-genai.`);
-  }
-  if (!model) throw new Error('Invalid AI_MODEL. Model name is empty.');
-
-  return { modelId: value, provider, model };
+type ResolvedAiConfig = {
+  modelInfo: ModelInfo;
+  temperature: number;
+  apiKey: string;
+  openaiBaseUrl?: string;
+  anthropicBaseUrl?: string;
 };
 
-const getApiKeyForProvider = (provider: ModelInfo['provider']): string => {
-  if (provider === 'google-genai') return (process.env.GOOGLE_API_KEY || '').trim();
-  if (provider === 'openai') return (process.env.OPENAI_API_KEY || '').trim();
-  return (process.env.ANTHROPIC_API_KEY || '').trim();
-};
+const resolveAiConfig = (): ResolvedAiConfig => {
+  const { provider, model, modelId } = resolveAiModelInfo();
+  const temperature = resolveAiTemperature();
+  const apiKey = resolveAiApiKey(provider);
 
-const getInitFieldsForProvider = (provider: ModelInfo['provider']): Record<string, any> => {
-  const temperatureRaw = (process.env.AI_TEMPERATURE || '').trim();
-  const temperature = temperatureRaw ? Number(temperatureRaw) : 0.2;
-
-  const fields: Record<string, any> = {
-    temperature: Number.isFinite(temperature) ? temperature : 0.2,
+  return {
+    modelInfo: { provider, model, modelId },
+    temperature,
+    apiKey,
+    openaiBaseUrl: provider === 'openai' ? resolveOpenAiBaseUrl() : undefined,
+    anthropicBaseUrl: provider === 'anthropic' ? resolveAnthropicBaseUrl() : undefined,
   };
-
-  const apiKey = getApiKeyForProvider(provider);
-  if (!apiKey) {
-    const keyName = provider === 'google-genai' ? 'GOOGLE_API_KEY' : provider === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY';
-    throw new Error(`Missing ${keyName} for provider "${provider}".`);
-  }
-  fields.apiKey = apiKey;
-
-  if (provider === 'openai') {
-    const baseURL = (process.env.OPENAI_BASE_URL || '').trim();
-    if (baseURL) fields.configuration = { baseURL };
-  }
-
-  if (provider === 'anthropic') {
-    const anthropicApiUrl = (process.env.ANTHROPIC_BASE_URL || '').trim();
-    if (anthropicApiUrl) fields.anthropicApiUrl = anthropicApiUrl;
-  }
-
-  return fields;
 };
 
 let modelInstance: ChatOpenAI | ChatAnthropic | ChatGoogleGenerativeAI | null = null;
 let modelInfoCache: ModelInfo | null = null;
+let modelCacheKey: string | null = null;
 
 const getModel = async () => {
-  if (modelInstance) return modelInstance;
+  const resolved = resolveAiConfig();
+  const cacheKey = JSON.stringify({
+    provider: resolved.modelInfo.provider,
+    model: resolved.modelInfo.model,
+    temperature: resolved.temperature,
+    apiKey: resolved.apiKey,
+    openaiBaseUrl: resolved.openaiBaseUrl,
+    anthropicBaseUrl: resolved.anthropicBaseUrl,
+  });
 
-  const info = getModelInfo();
-  modelInfoCache = info;
-  const initFields = getInitFieldsForProvider(info.provider);
+  if (modelInstance && modelCacheKey === cacheKey) return modelInstance;
 
-  if (info.provider === 'openai') {
-    modelInstance = new ChatOpenAI({ model: info.model, ...initFields });
+  modelCacheKey = cacheKey;
+  modelInfoCache = resolved.modelInfo;
+
+  const initFields: Record<string, any> = {
+    temperature: resolved.temperature,
+    apiKey: resolved.apiKey,
+  };
+
+  if (resolved.modelInfo.provider === 'openai' && resolved.openaiBaseUrl) {
+    initFields.configuration = { baseURL: resolved.openaiBaseUrl };
+  }
+
+  if (resolved.modelInfo.provider === 'anthropic' && resolved.anthropicBaseUrl) {
+    initFields.anthropicApiUrl = resolved.anthropicBaseUrl;
+  }
+
+  if (resolved.modelInfo.provider === 'openai') {
+    modelInstance = new ChatOpenAI({ model: resolved.modelInfo.model, ...initFields });
     return modelInstance;
   }
 
-  if (info.provider === 'anthropic') {
-    modelInstance = new ChatAnthropic({ model: info.model, ...initFields });
+  if (resolved.modelInfo.provider === 'anthropic') {
+    modelInstance = new ChatAnthropic({ model: resolved.modelInfo.model, ...initFields });
     return modelInstance;
   }
 
-  modelInstance = new ChatGoogleGenerativeAI({ model: info.model, ...initFields });
+  modelInstance = new ChatGoogleGenerativeAI({ model: resolved.modelInfo.model, ...initFields });
   return modelInstance;
 };
 
